@@ -162,7 +162,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
 <script>
 const CHANNELS=["美团","饿了么","微信支付","支付宝","抖音团购","现金","其他"];
 const FIELDS=[["date","日期"],["gross","毛收入/订单金额"],["fee","手续费/佣金"],["refund","退款"],["net","实际到账/结算金额"],["order","订单号"]];
-const KEYS={date:["日期","结算日期","交易时间","下单时间","时间","账单日期"],gross:["订单金额","毛收入","交易金额","应收","订单原价","金额","营业额","实收金额"],fee:["平台服务费","佣金","手续费","服务费","扣点","平台费"],refund:["退款","退单","退款金额"],net:["实际到账","结算金额","到账金额","实结","打款金额","净收入","结算"],order:["订单号","订单编号","交易单号","流水号"]};
+const KEYS={date:["记录时间","日期","结算日期","交易时间","下单时间","时间","账单日期"],gross:["订单金额","毛收入","交易金额","应收","订单原价","金额","营业额","实收金额"],fee:["平台服务费","佣金","手续费","服务费","扣点","平台费"],refund:["退款","退单","退款金额"],net:["实际到账","结算金额","到账金额","实结","打款金额","净收入","结算"],order:["交易号","订单号","订单编号","交易单号","流水号"]};
 let datasets=[]; // {name,channel,headers,rows,mapping}
 const $=id=>document.getElementById(id);
 const money=n=>"¥"+n.toFixed(2);
@@ -179,7 +179,7 @@ function guessMapping(headers,channel){
 }
 function findHeaderRow(rows){
   let best=0,bestScore=-1;
-  rows.slice(0,10).forEach((r,i)=>{let s=0;const txt=r.join(" ");
+  rows.slice(0,30).forEach((r,i)=>{let s=0;const txt=r.join(" ");
     for(const f in KEYS)for(const k of KEYS[f])if(txt.includes(k)){s++;break;}
     if(s>bestScore){bestScore=s;best=i;}});
   return best;
@@ -209,7 +209,7 @@ $("files").addEventListener("change",async e=>{
   for(const f of e.target.files){try{datasets.push(await parseFile(f));}catch(err){alert(f.name+" 读取失败："+err.message);}}
   render();
 });
-function num(v){if(v==null||v==="")return 0;const n=parseFloat(String(v).replace(/[¥,元\s]/g,""));return isNaN(n)?0:n;}
+function num(v){if(v==null||v==="")return 0;const n=parseFloat(String(v).replace(/[¥,，元\s]/g,""));return isNaN(n)?0:n;}
 function normDate(v){
   if(v instanceof Date)return v.toISOString().slice(0,10);
   const s=String(v??"").trim();const m=s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
@@ -221,6 +221,7 @@ function normDate(v){
 function records(){
   const out=[];
   for(const d of datasets)for(const r of d.rows){
+    if(d.headers.includes("收支类型")&&String(r["收支类型"]??"").trim()!=="收入")continue; // 支付宝记账本等个人账单：只算收入，支出/不计收支不计入营业额
     const g=num(r[d.mapping.gross]),fee=Math.abs(num(r[d.mapping.fee])),ref=Math.abs(num(r[d.mapping.refund]));
     let net=d.mapping.net?num(r[d.mapping.net]):g-fee-ref;
     out.push({channel:d.channel,date:normDate(r[d.mapping.date]),gross:g,fee,refund:ref,net,order:String(r[d.mapping.order]??"").trim()});
@@ -353,7 +354,7 @@ function toggleTheme(){
 }
 try{if(localStorage.getItem("theme")==="light"){document.body.classList.add("light");$("themeBtn").textContent="🌙 暗色";}}catch(e){}
 
-const APP_VERSION="1.3.2";
+const APP_VERSION="1.3.3";
 const UPDATE_URL="https://dyp888888.github.io/shop-reconciliation/"; // 部署到网址后填最新版地址，工具会自动提示客户更新
 $("verInfo").textContent="版本 v"+APP_VERSION+" · 离线运行，账单只在本机计算";
 if(UPDATE_URL&&navigator.onLine){
