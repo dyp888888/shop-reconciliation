@@ -308,25 +308,33 @@ function loadSample(){
   render();
 }
 
-// 授权控制：离线校验，提高复制门槛
-const SALT="xd-2026-ding";
-function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36);}
-function checkLicense(){
+// 授权控制：ECDSA 签名校验。工具里只有公钥，只能验码、不能造码；私钥只在本地生成器里。
+const LIC_PUB={"key_ops":["verify"],"ext":true,"kty":"EC","x":"8FE-RSpA635y7N7hG7h-lZ4xdbIOe31uT397xxbqwr0","y":"lFwzgDlhmKmObZyr9fmrBXnPisN6RSx6OFRE3rx0Z10","crv":"P-256"};
+let licState={ok:false,msg:"正在校验授权…"};
+function b64uToBytes(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
+async function checkLicense(){
   try{const lic=JSON.parse(localStorage.getItem("license")||"null");
     if(!lic)return{ok:false,msg:"本工具需要授权码激活后使用。试用授权请联系提供方获取。"};
-    const exp=parseInt(lic.key.split("-")[0],36);
-    if(lic.key!==exp.toString(36)+"-"+hash(SALT+lic.name+exp))return{ok:false,msg:"授权码无效，请核对店铺名与授权码。"};
+    const dot=lic.key.lastIndexOf(".");
+    if(dot<1)return{ok:false,msg:"授权码格式不对，请核对店铺名与授权码（旧版授权码已停用，请联系提供方换新码）。"};
+    const exp=parseInt(lic.key.slice(0,dot),36);
+    if(!isFinite(exp))return{ok:false,msg:"授权码无效，请核对店铺名与授权码。"};
+    if(!crypto.subtle)return{ok:false,msg:"当前打开方式不支持授权校验，请用 https 链接打开本工具。"};
+    const pubKey=await crypto.subtle.importKey("jwk",LIC_PUB,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+    const data=new TextEncoder().encode(lic.name+"|"+exp);
+    const valid=await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},pubKey,b64uToBytes(lic.key.slice(dot+1)),data);
+    if(!valid)return{ok:false,msg:"授权码无效，请核对店铺名与授权码。"};
     if(Date.now()>exp)return{ok:false,msg:"授权已到期（"+new Date(exp).toLocaleDateString()+"），请联系提供方续期。"};
     return{ok:true,msg:lic.name+" · 授权有效期至 "+new Date(exp).toLocaleDateString()};
   }catch(e){return{ok:false,msg:"授权信息损坏，请重新激活。"}}
 }
-function activate(){
+async function activate(){
   const name=$("licName").value.trim(),key=$("licKey").value.trim();
   localStorage.setItem("license",JSON.stringify({name,key}));
-  const r=checkLicense();alert(r.ok?"激活成功："+r.msg:r.msg);renderLock();
+  const r=await checkLicense();alert(r.ok?"激活成功："+r.msg:r.msg);renderLock();
 }
-function renderLock(){
-  const r=checkLicense();
+async function renderLock(){
+  const r=await checkLicense();licState=r;
   $("lockCard").style.display=r.ok?"none":"block";
   $("lockMsg").textContent=r.msg;
   $("files").disabled=!r.ok;
@@ -354,7 +362,7 @@ const drop=$("drop");
 ["dragover","dragenter"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.background="#e6f4ff";}));
 ["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.style.background="";}));
 drop.addEventListener("drop",async e=>{
-  if(!checkLicense().ok)return alert("请先激活授权再导入");
+  if(!(await checkLicense()).ok)return alert("请先激活授权再导入");
   for(const f of e.dataTransfer.files){try{datasets.push(await parseFile(f));}catch(err){alert(f.name+" 读取失败："+err.message);}}
   render();
 });
@@ -366,7 +374,7 @@ function toggleTheme(){
 }
 try{if(localStorage.getItem("theme")==="light"){document.body.classList.add("light");$("themeBtn").textContent="🌙 暗色";}}catch(e){}
 
-const APP_VERSION="1.4.0";
+const APP_VERSION="1.5.0";
 const UPDATE_URL="https://dyp888888.github.io/shop-reconciliation/"; // 部署到网址后填最新版地址，工具会自动提示客户更新
 $("verInfo").textContent="版本 v"+APP_VERSION+" · 离线运行，账单只在本机计算";
 if(UPDATE_URL&&navigator.onLine){
