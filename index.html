@@ -221,10 +221,17 @@ function normDate(v){
 function records(){
   const out=[];
   for(const d of datasets)for(const r of d.rows){
-    if(d.headers.includes("收支类型")&&String(r["收支类型"]??"").trim()!=="收入")continue; // 支付宝记账本等个人账单：只算收入，支出/不计收支不计入营业额
-    const g=num(r[d.mapping.gross]),fee=Math.abs(num(r[d.mapping.fee])),ref=Math.abs(num(r[d.mapping.refund]));
-    let net=d.mapping.net?num(r[d.mapping.net]):g-fee-ref;
-    out.push({channel:d.channel,date:normDate(r[d.mapping.date]),gross:g,fee,refund:ref,net,order:String(r[d.mapping.order]??"").trim()});
+    const type=d.headers.includes("收支类型")?String(r["收支类型"]??"").trim():"";
+    const kind=type==="支出"?"expense":type==="不计收支"?"neutral":"income";
+    const amt=Math.abs(num(r[d.mapping.gross]));
+    const g=kind==="income"?amt:0,fee=Math.abs(num(r[d.mapping.fee]));
+    let ref=Math.abs(num(r[d.mapping.refund]));
+    if(kind==="neutral"&&String(r["分类"]??"").includes("退款"))ref=amt;
+    let net;
+    if(kind==="expense")net=-amt;
+    else if(kind==="neutral")net=0;
+    else net=d.mapping.net?num(r[d.mapping.net]):g-fee-ref;
+    out.push({channel:d.channel,date:normDate(r[d.mapping.date]),gross:g,fee,refund:ref,net,order:String(r[d.mapping.order]??"").trim(),kind,amount:amt});
   }
   return out.filter(r=>r.date||r.gross||r.net);
 }
@@ -241,7 +248,12 @@ function render(){
   const rec=records();
   if(!rec.length){$("stats").textContent="还没有数据，先导入账单或载入假数据。";$("daily").innerHTML="";$("anomalies").textContent="暂无。";$("refunds").textContent="暂无退款记录。";return;}
   const T=k=>rec.reduce((s,r)=>s+r[k],0);
-  $("stats").innerHTML=[["毛收入",T("gross")],["手续费/佣金",T("fee")],["退款",T("refund")],["实际到账",T("net")],["笔数",rec.length]]
+  const sumKind=k=>rec.filter(r=>r.kind===k).reduce((s,r)=>s+r.amount,0);
+  const hasTypes=rec.some(r=>r.kind!=="income");
+  const cards=hasTypes
+    ?[["收入",sumKind("income")],["支出",sumKind("expense")],["不计收支",sumKind("neutral")],["净额(收入-支出)",sumKind("income")-sumKind("expense")],["笔数",rec.length]]
+    :[["毛收入",T("gross")],["手续费/佣金",T("fee")],["退款",T("refund")],["实际到账",T("net")],["笔数",rec.length]];
+  $("stats").innerHTML=cards
     .map(([l,v])=>`<span class="stat">${l}<b>${l==="笔数"?v:money(v)}</b></span>`).join("");
   const days=[...new Set(rec.map(r=>r.date))].sort();
   const chans=[...new Set(rec.map(r=>r.channel))];
@@ -354,7 +366,7 @@ function toggleTheme(){
 }
 try{if(localStorage.getItem("theme")==="light"){document.body.classList.add("light");$("themeBtn").textContent="🌙 暗色";}}catch(e){}
 
-const APP_VERSION="1.3.3";
+const APP_VERSION="1.4.0";
 const UPDATE_URL="https://dyp888888.github.io/shop-reconciliation/"; // 部署到网址后填最新版地址，工具会自动提示客户更新
 $("verInfo").textContent="版本 v"+APP_VERSION+" · 离线运行，账单只在本机计算";
 if(UPDATE_URL&&navigator.onLine){
