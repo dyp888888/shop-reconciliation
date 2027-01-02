@@ -355,14 +355,34 @@ async function renderLock(){
 
 
 $("qDate").value=new Date().toISOString().slice(0,10);
+
+function cnNum(s){
+  const dig={"零":0,"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+  const unit={"十":10,"百":100,"千":1000,"万":10000};
+  let intPart=s,decPart="";
+  if(s.includes("点")){[intPart,decPart]=s.split("点");}
+  let total=0,section=0,number=0;
+  for(const c of intPart){
+    if(c in dig)number=dig[c];
+    else if(c in unit){
+      const u=unit[c];
+      if(u===10000){section=(section+number)*u;total+=section;section=0;}
+      else section+=(number||1)*u;
+      number=0;
+    }
+  }
+  total+=section+number;
+  if(decPart){let d=0,base=0.1;for(const c of decPart){d+=(dig[c]||0)*base;base/=10;}total+=d;}
+  return Math.round(total*100)/100;
+}
 function quickAdd(){
   const date=$("qDate").value; if(!date)return alert("先选日期");
   const text=$("qText").value;
   const aliases={"微信支付":["微信支付","微信"],"支付宝":["支付宝"],"美团":["美团"],"饿了么":["饿了么","饿了"],"抖音团购":["抖音团购","抖音"],"现金":["现金"]};
   let found=[];
   for(const ch in aliases)for(const a of aliases[ch]){
-    const m=text.match(new RegExp(a+"[^0-9]{0,6}([0-9]+(?:\\.[0-9]+)?)"));
-    if(m){found.push([ch,parseFloat(m[1])]);break;}
+    const m=text.match(new RegExp(a+"[^0-9零一二三四五六七八九十百千万两点]{0,6}([0-9]+(?:\\.[0-9]+)?|[零一二三四五六七八九十百千万两]+(?:点[零一二三四五六七八九]+)?)"));
+    if(m){const v=/^[0-9]/.test(m[1])?parseFloat(m[1]):cnNum(m[1]);if(v>0){found.push([ch,v]);break;}}
   }
   if(!found.length)return alert("没识别到，试试这样写：微信 1234 美团 890 现金 200");
   const headers=["日期","毛收入","手续费","退款","实际到账"];
@@ -414,7 +434,7 @@ function toggleTheme(){
 }
 try{if(localStorage.getItem("theme")==="light"){document.body.classList.add("light");$("themeBtn").textContent="🌙 暗色";}}catch(e){}
 
-const APP_VERSION="1.6.0";
+const APP_VERSION="1.6.1";
 const UPDATE_URL="https://dyp888888.github.io/shop-reconciliation/"; // 部署到网址后填最新版地址，工具会自动提示客户更新
 $("verInfo").textContent="版本 v"+APP_VERSION+" · 离线运行，账单只在本机计算";
 if(UPDATE_URL&&navigator.onLine){
