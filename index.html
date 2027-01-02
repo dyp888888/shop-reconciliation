@@ -173,8 +173,9 @@ const FIELDS=[["date","日期"],["gross","毛收入/订单金额"],["fee","手�
 const KEYS={date:["记录时间","日期","结算日期","交易时间","下单时间","时间","账单日期"],gross:["订单金额","毛收入","交易金额","应收","订单原价","金额","营业额","实收金额"],fee:["平台服务费","佣金","手续费","服务费","扣点","平台费"],refund:["退款","退单","退款金额"],net:["实际到账","结算金额","到账金额","实结","打款金额","净收入","结算"],order:["交易号","订单号","订单编号","交易单号","流水号"]};
 let datasets=[]; // {name,channel,headers,rows,mapping}
 try{datasets=JSON.parse(localStorage.getItem("datasets")||"[]");}catch(e){datasets=[];}
-function saveDatasets(){try{localStorage.setItem("datasets",JSON.stringify(datasets));}catch(e){}}
+function saveDatasets(){try{localStorage.setItem("datasets",JSON.stringify(datasets));}catch(e){console.warn("本机保存失败，数据可能过大，请导出备份");}}
 const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>"¥"+n.toFixed(2);
 function guessChannel(name){for(const c of CHANNELS)if(name.includes(c.replace("支付","")))return c; if(/meituan/i.test(name))return"美团"; if(/eleme|饿了/i.test(name))return"饿了么"; if(/weixin|wechat/i.test(name))return"微信支付"; if(/alipay/i.test(name))return"支付宝"; if(/douyin/i.test(name))return"抖音团购"; return"其他";}
 function guessMapping(headers,channel){
@@ -183,7 +184,7 @@ function guessMapping(headers,channel){
   for(const [f] of FIELDS){
     if(saved&&headers.includes(saved[f])){m[f]=saved[f];continue;}
     m[f]="";
-    for(const k of KEYS[f]){const hit=headers.find(h=>h&&h.includes(k));if(hit){m[f]=hit;break;}}
+    for(const k of KEYS[f]){const hit=headers.find(h=>h&&h.includes(k)&&!Object.values(m).includes(h));if(hit){m[f]=hit;break;}}
   }
   return m;
 }
@@ -216,8 +217,11 @@ async function parseFile(file){
   return rowsToDataset(file.name,rows);
 }
 $("files").addEventListener("change",async e=>{
-  for(const f of e.target.files){try{datasets.push(await parseFile(f));}catch(err){alert(f.name+" 读取失败："+err.message);}}
-  render();
+  if(!(await checkLicense()).ok){alert("请先激活授权再导入");e.target.value="";return;}
+  for(const f of e.target.files){try{const ds=await parseFile(f);
+    if(datasets.some(d=>d.name===ds.name&&d.rows.length===ds.rows.length)){alert(f.name+" 似乎已经导入过，已跳过，避免重复计算");continue;}
+    datasets.push(ds);}catch(err){alert(f.name+" 读取失败："+err.message);}}
+  e.target.value="";render();
 });
 function num(v){if(v==null||v==="")return 0;const n=parseFloat(String(v).replace(/[¥,，元\s]/g,""));return isNaN(n)?0:n;}
 function normDate(v){
@@ -243,17 +247,17 @@ function records(){
     else net=d.mapping.net?num(r[d.mapping.net]):g-fee-ref;
     out.push({channel:d.channel,date:normDate(r[d.mapping.date]),gross:g,fee,refund:ref,net,order:String(r[d.mapping.order]??"").trim(),kind,amount:amt});
   }
-  return out.filter(r=>r.date||r.gross||r.net);
+  return out.filter(r=>r.date||r.gross||r.net||r.amount);
 }
 function render(){saveDatasets();
   const fc=$("fileCount");if(fc)fc.innerHTML=datasets.length?("<small>已导入 "+datasets.length+" 个文件/数据源，汇总为最终结果；可继续追加导入</small>"):"<small>尚未导入文件，可分多次追加导入，结果自动合并汇总</small>";
   $("fileList").innerHTML=datasets.map((d,i)=>`
-   <div class="warn"><b>${d.name}</b>（${d.rows.length} 行） 渠道：
+   <div class="warn"><b>${esc(d.name)}</b>（${d.rows.length} 行） 渠道：
    <select onchange="datasets[${i}].channel=this.value;datasets[${i}].mapping=guessMapping(datasets[${i}].headers,this.value);render()">
    ${CHANNELS.map(c=>`<option ${c===d.channel?"selected":""}>${c}</option>`).join("")}</select>
    <button class="ghost" onclick="datasets.splice(${i},1);render()">移除</button><br>
    ${FIELDS.map(([f,label])=>`${label}：<select onchange="datasets[${i}].mapping.${f}=this.value;localStorage.setItem('map_'+datasets[${i}].channel,JSON.stringify(datasets[${i}].mapping));render()">
-     <option value="">（无此列）</option>${d.headers.map(h=>`<option ${h===d.mapping[f]?"selected":""}>${h}</option>`).join("")}</select>`).join(" ")}
+     <option value="">（无此列）</option>${d.headers.map(h=>`<option ${h===d.mapping[f]?"selected":""}>${esc(h)}</option>`).join("")}</select>`).join(" ")}
    </div>`).join("");
   const rec=records();
   if(!rec.length){$("stats").textContent="还没有数据，先导入账单或载入假数据。";$("daily").innerHTML="";$("anomalies").textContent="暂无。";$("refunds").textContent="暂无退款记录。";return;}
@@ -276,17 +280,17 @@ function render(){saveDatasets();
   const refunds=rec.filter(r=>r.refund>0).sort((a,b)=>a.date.localeCompare(b.date));
   $("refunds").innerHTML=refunds.length?
     "<table><tr><th>日期</th><th>渠道</th><th>订单号</th><th>订单金额</th><th>退款金额</th><th>手续费</th><th>实际到账</th></tr>"
-    +refunds.map(r=>`<tr><td>${r.date}</td><td>${r.channel}</td><td>${r.order||"-"}</td><td>${money(r.gross)}</td><td><b>${money(r.refund)}</b></td><td>${money(r.fee)}</td><td>${money(r.net)}</td></tr>`).join("")
+    +refunds.map(r=>`<tr><td>${r.date}</td><td>${r.channel}</td><td>${esc(r.order||"-")}</td><td>${money(r.gross)}</td><td><b>${money(r.refund)}</b></td><td>${money(r.fee)}</td><td>${money(r.net)}</td></tr>`).join("")
     +`<tr><td colspan="4"><b>退款合计（${refunds.length} 笔）</b></td><td><b>${money(refunds.reduce((s,r)=>s+r.refund,0))}</b></td><td></td><td></td></tr></table>`
     +'<p><small>全额退款但仍扣手续费的订单，实际到账会是负数，异常提醒里也会标出，可拿着订单号去平台申诉佣金。</small></p>'
     :"暂无退款记录。";
   const warns=[];
   const seen={};
   for(const r of rec){
-    if(r.order){const k=r.channel+r.order;if(seen[k])warns.push(`${r.channel} 订单 ${r.order} 重复出现，可能重复导入或重复结算。`);seen[k]=1;}
+    if(r.order){const k=r.channel+r.order;if(seen[k])warns.push(`${r.channel} 订单 ${esc(r.order)} 重复出现，可能重复导入或重复结算。`);seen[k]=1;}
     if(r.gross>0&&r.fee/r.gross>0.2)warns.push(`${r.channel} ${r.date} 订单 ${r.order||"-"} 手续费率 ${(r.fee/r.gross*100).toFixed(1)}%，明显偏高，请核对。`);
-    if(r.net<0)warns.push(`${r.channel} ${r.date} 订单 ${r.order||"-"} 实际到账为负（${money(r.net)}），多为全额退款仍扣佣金，请核对。`);
-    if(Math.abs(r.gross-r.fee-r.refund-r.net)>0.01&&r.gross)warns.push(`${r.channel} ${r.date} 订单 ${r.order||"-"} 毛收入-手续费-退款=${money(r.gross-r.fee-r.refund)}，与实际到账 ${money(r.net)} 差 ${money(Math.abs(r.gross-r.fee-r.refund-r.net))}，可能含活动补贴或其它扣款。`);
+    if(r.kind==="income"&&r.net<0)warns.push(`${r.channel} ${r.date} 订单 ${r.order||"-"} 实际到账为负（${money(r.net)}），多为全额退款仍扣佣金，请核对。`);
+    if(r.kind==="income"&&Math.abs(r.gross-r.fee-r.refund-r.net)>0.01&&r.gross)warns.push(`${r.channel} ${r.date} 订单 ${r.order||"-"} 毛收入-手续费-退款=${money(r.gross-r.fee-r.refund)}，与实际到账 ${money(r.net)} 差 ${money(Math.abs(r.gross-r.fee-r.refund-r.net))}，可能含活动补贴或其它扣款。`);
   }
   for(const c of chans){const cd=new Set(rec.filter(r=>r.channel===c).map(r=>r.date));
     const miss=days.filter(d=>!cd.has(d));if(miss.length&&days.length>2)warns.push(`${c} 在 ${miss.join("、")} 没有记录，请确认是没营业还是漏导账单。`);}
@@ -300,8 +304,8 @@ function exportCSV(){
   a.href=URL.createObjectURL(new Blob(["\uFEFF"+lines.join("\n")],{type:"text/csv"}));
   a.download="小店对账表.csv";a.click();
 }
-function clearAll(){datasets=[];render();}
-function loadSample(){
+function clearAll(){if(datasets.length&&!confirm("确定清空全部数据吗？本机保存的记录也会删除，建议先导出表格备份。"))return;datasets=[];render();}
+function loadSample(){if(datasets.length&&!confirm("载入假数据会覆盖当前数据，确定吗？建议先导出备份。"))return;
   const mk=(name,headers,rows)=>{const channel=guessChannel(name);
     return {name,channel,headers,rows:rows.map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]]))),mapping:guessMapping(headers,channel)};};
   datasets=[
@@ -356,7 +360,7 @@ async function renderLock(){
 }
 
 
-$("qDate").value=new Date().toISOString().slice(0,10);
+$("qDate").value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 
 function cnNum(s){
   const dig={"零":0,"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
@@ -436,7 +440,7 @@ function toggleTheme(){
 }
 try{if(localStorage.getItem("theme")==="light"){document.body.classList.add("light");$("themeBtn").textContent="🌙 暗色";}}catch(e){}
 
-const APP_VERSION="1.7.0";
+const APP_VERSION="1.8.0";
 const UPDATE_URL="https://dyp888888.github.io/shop-reconciliation/"; // 部署到网址后填最新版地址，工具会自动提示客户更新
 $("verInfo").textContent="版本 v"+APP_VERSION+" · 离线运行，账单只在本机计算";
 if(UPDATE_URL&&navigator.onLine){
