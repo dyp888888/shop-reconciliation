@@ -172,6 +172,8 @@ const CHANNELS=["美团","饿了么","微信支付","支付宝","抖音团购","
 const FIELDS=[["date","日期"],["gross","毛收入/订单金额"],["fee","手续费/佣金"],["refund","退款"],["net","实际到账/结算金额"],["order","订单号"]];
 const KEYS={date:["记录时间","日期","结算日期","交易时间","下单时间","时间","账单日期"],gross:["订单金额","毛收入","交易金额","应收","订单原价","金额","营业额","实收金额"],fee:["平台服务费","佣金","手续费","服务费","扣点","平台费"],refund:["退款","退单","退款金额"],net:["实际到账","结算金额","到账金额","实结","打款金额","净收入","结算"],order:["交易号","订单号","订单编号","交易单号","流水号"]};
 let datasets=[]; // {name,channel,headers,rows,mapping}
+try{datasets=JSON.parse(localStorage.getItem("datasets")||"[]");}catch(e){datasets=[];}
+function saveDatasets(){try{localStorage.setItem("datasets",JSON.stringify(datasets));}catch(e){}}
 const $=id=>document.getElementById(id);
 const money=n=>"¥"+n.toFixed(2);
 function guessChannel(name){for(const c of CHANNELS)if(name.includes(c.replace("支付","")))return c; if(/meituan/i.test(name))return"美团"; if(/eleme|饿了/i.test(name))return"饿了么"; if(/weixin|wechat/i.test(name))return"微信支付"; if(/alipay/i.test(name))return"支付宝"; if(/douyin/i.test(name))return"抖音团购"; return"其他";}
@@ -243,7 +245,7 @@ function records(){
   }
   return out.filter(r=>r.date||r.gross||r.net);
 }
-function render(){
+function render(){saveDatasets();
   const fc=$("fileCount");if(fc)fc.innerHTML=datasets.length?("<small>已导入 "+datasets.length+" 个文件/数据源，汇总为最终结果；可继续追加导入</small>"):"<small>尚未导入文件，可分多次追加导入，结果自动合并汇总</small>";
   $("fileList").innerHTML=datasets.map((d,i)=>`
    <div class="warn"><b>${d.name}</b>（${d.rows.length} 行） 渠道：
@@ -375,7 +377,7 @@ function cnNum(s){
   if(decPart){let d=0,base=0.1;for(const c of decPart){d+=(dig[c]||0)*base;base/=10;}total+=d;}
   return Math.round(total*100)/100;
 }
-function quickAdd(){
+async function quickAdd(){if(!(await checkLicense()).ok)return alert("请先激活授权再录入");
   const date=$("qDate").value; if(!date)return alert("先选日期");
   const text=$("qText").value;
   const aliases={"微信支付":["微信支付","微信"],"支付宝":["支付宝"],"美团":["美团"],"饿了么":["饿了么","饿了"],"抖音团购":["抖音团购","抖音"],"现金":["现金"]};
@@ -396,7 +398,7 @@ function quickAdd(){
   $("qMsg").innerHTML="<small>✅ 已录入 "+found.map(f=>f[0]+" ¥"+f[1]).join("，")+"</small>";
   $("qText").value="";
 }
-function voiceAdd(){
+async function voiceAdd(){if(!(await checkLicense()).ok)return alert("请先激活授权再录入");
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR)return alert("这个浏览器不支持语音识别，请用 Chrome 打开，或直接粘贴/输入");
   const r=new SR();r.lang="zh-CN";r.interimResults=false;
@@ -406,7 +408,7 @@ function voiceAdd(){
   r.start();
 }
 $("mChannel").innerHTML=CHANNELS.map(c=>`<option>${c}</option>`).join("");
-function addManual(){
+async function addManual(){if(!(await checkLicense()).ok)return alert("请先激活授权再录入");
   const date=$("mDate").value,channel=$("mChannel").value;
   if(!date)return alert("先选日期");
   const headers=["日期","毛收入","手续费","退款","实际到账"];
@@ -434,7 +436,7 @@ function toggleTheme(){
 }
 try{if(localStorage.getItem("theme")==="light"){document.body.classList.add("light");$("themeBtn").textContent="🌙 暗色";}}catch(e){}
 
-const APP_VERSION="1.6.1";
+const APP_VERSION="1.7.0";
 const UPDATE_URL="https://dyp888888.github.io/shop-reconciliation/"; // 部署到网址后填最新版地址，工具会自动提示客户更新
 $("verInfo").textContent="版本 v"+APP_VERSION+" · 离线运行，账单只在本机计算";
 if(UPDATE_URL&&navigator.onLine){
