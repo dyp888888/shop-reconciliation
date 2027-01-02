@@ -99,6 +99,14 @@ body.light ul{color:#3a3a3c}
 <button class="ghost" onclick="loadSample()">载入假数据试一下</button>
 <button class="ghost" onclick="clearAll()">清空重来</button>
 
+<details open><summary>⚡ 快速录入：粘贴或说话，一次录完所有渠道</summary>
+<p><small>不用一个个填。把每天各渠道总额粘贴进来，或点语音说出来，格式随便，例如：<br>微信 1234 支付宝 567.5 美团 890 饿了么 456 现金 200<br>也支持「微信收款1234元，美团到账890」这种说法，工具自动识别渠道和金额。</small></p>
+日期 <input type="date" id="qDate">
+<textarea id="qText" rows="3" style="width:100%;margin:8px 0" placeholder="粘贴或输入：微信 1234 支付宝 567 美团 890 现金 200"></textarea>
+<button onclick="quickAdd()">识别并录入</button>
+<button class="ghost" onclick="voiceAdd()">🎤 语音说</button>
+<span id="qMsg"></span>
+</details>
 <details><summary>导不出账单的渠道（现金 / 微信收款助手）：手工录入每日汇总</summary>
 <p><small>收款助手只能看汇总、导不出完整明细时，把每天的收款总额抄进来即可，一天一行。手续费不知道就填 0，实际到账不填自动按毛收入−手续费−退款算。</small></p>
 日期 <input type="date" id="mDate"> 渠道 <select id="mChannel"></select>
@@ -345,6 +353,38 @@ async function renderLock(){
                       :("<small>🔒 未激活：导入功能已锁定，激活后可用。假数据演示不受影响。</small>");
 }
 
+
+$("qDate").value=new Date().toISOString().slice(0,10);
+function quickAdd(){
+  const date=$("qDate").value; if(!date)return alert("先选日期");
+  const text=$("qText").value;
+  const aliases={"微信支付":["微信支付","微信"],"支付宝":["支付宝"],"美团":["美团"],"饿了么":["饿了么","饿了"],"抖音团购":["抖音团购","抖音"],"现金":["现金"]};
+  let found=[];
+  for(const ch in aliases)for(const a of aliases[ch]){
+    const m=text.match(new RegExp(a+"[^0-9]{0,6}([0-9]+(?:\\.[0-9]+)?)"));
+    if(m){found.push([ch,parseFloat(m[1])]);break;}
+  }
+  if(!found.length)return alert("没识别到，试试这样写：微信 1234 美团 890 现金 200");
+  const headers=["日期","毛收入","手续费","退款","实际到账"];
+  for(const [channel,gross] of found){
+    let d=datasets.find(x=>x.name==="手工录入-"+channel);
+    if(!d){d={name:"手工录入-"+channel,channel,headers,rows:[],mapping:guessMapping(headers,channel)};datasets.push(d);}
+    d.rows=d.rows.filter(r=>r["日期"]!==date);
+    d.rows.push({"日期":date,"毛收入":gross,"手续费":0,"退款":0,"实际到账":gross});
+  }
+  render();
+  $("qMsg").innerHTML="<small>✅ 已录入 "+found.map(f=>f[0]+" ¥"+f[1]).join("，")+"</small>";
+  $("qText").value="";
+}
+function voiceAdd(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR)return alert("这个浏览器不支持语音识别，请用 Chrome 打开，或直接粘贴/输入");
+  const r=new SR();r.lang="zh-CN";r.interimResults=false;
+  $("qMsg").innerHTML="<small>🎤 正在听，请说：微信一千二百三十四，美团八百九十…</small>";
+  r.onresult=e=>{const t=e.results[0][0].transcript;$("qText").value=t;$("qMsg").innerHTML="<small>听到："+t+"，确认无误点「识别并录入」</small>";};
+  r.onerror=()=>{$("qMsg").innerHTML="<small>没听清，再试一次或手动输入</small>";};
+  r.start();
+}
 $("mChannel").innerHTML=CHANNELS.map(c=>`<option>${c}</option>`).join("");
 function addManual(){
   const date=$("mDate").value,channel=$("mChannel").value;
@@ -374,7 +414,7 @@ function toggleTheme(){
 }
 try{if(localStorage.getItem("theme")==="light"){document.body.classList.add("light");$("themeBtn").textContent="🌙 暗色";}}catch(e){}
 
-const APP_VERSION="1.5.0";
+const APP_VERSION="1.6.0";
 const UPDATE_URL="https://dyp888888.github.io/shop-reconciliation/"; // 部署到网址后填最新版地址，工具会自动提示客户更新
 $("verInfo").textContent="版本 v"+APP_VERSION+" · 离线运行，账单只在本机计算";
 if(UPDATE_URL&&navigator.onLine){
