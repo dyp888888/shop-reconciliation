@@ -100,7 +100,7 @@ body.light ul{color:#3a3a3c}
 <button class="ghost" onclick="clearAll()">清空重来</button>
 
 <details open><summary>⚡ 快速录入：粘贴或说话，一次录完所有渠道</summary>
-<p><small>不用一个个填。把每天各渠道总额粘贴进来，或点语音说出来，格式随便，例如：<br>微信 1234 支付宝 567.5 美团 890 饿了么 456 现金 200<br>也支持「微信收款1234元，美团到账890」这种说法，工具自动识别渠道和金额。</small></p>
+<p><small>不用一个个填。把每天各渠道总额粘贴进来，或点语音说出来，格式随便，例如：<br>微信 1234 支付宝 567.5 美团 890 饿了么 456 现金 200<br>也支持「微信收款1234元，美团到账890」这种说法，工具自动识别渠道和金额。<br>语音按钮在 Chrome/Edge 里能用；微信里打开或其它浏览器用不了语音按钮时，点输入框，用手机键盘自带的🎤语音输入说话，效果一样。</small></p>
 日期 <input type="date" id="qDate">
 <textarea id="qText" rows="3" style="width:100%;margin:8px 0" placeholder="粘贴或输入：微信 1234 支付宝 567 美团 890 现金 200"></textarea>
 <button onclick="quickAdd()">识别并录入</button>
@@ -404,7 +404,7 @@ async function quickAdd(){if(!(await checkLicense()).ok)return alert("请先激�
 }
 async function voiceAdd(){if(!(await checkLicense()).ok)return alert("请先激活授权再录入");
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR)return alert("这个浏览器不支持语音识别，请用 Chrome 打开，或直接粘贴/输入");
+  if(!SR)return alert("这个浏览器不支持语音按钮。两个办法：1）用 Chrome 打开本页；2）点输入框，用手机键盘自带的语音输入说话，再点识别并录入。");
   const r=new SR();r.lang="zh-CN";r.interimResults=false;
   $("qMsg").innerHTML="<small>🎤 正在听，请说：微信一千二百三十四，美团八百九十…</small>";
   r.onresult=e=>{const t=e.results[0][0].transcript;$("qText").value=t;$("qMsg").innerHTML="<small>听到："+t+"，确认无误点「识别并录入」</small>";};
@@ -440,7 +440,7 @@ function toggleTheme(){
 }
 try{if(localStorage.getItem("theme")==="light"){document.body.classList.add("light");$("themeBtn").textContent="🌙 暗色";}}catch(e){}
 
-const APP_VERSION="1.8.0";
+const APP_VERSION="1.8.1";
 const UPDATE_URL="https://dyp888888.github.io/shop-reconciliation/"; // 部署到网址后填最新版地址，工具会自动提示客户更新
 $("verInfo").textContent="版本 v"+APP_VERSION+" · 离线运行，账单只在本机计算";
 if(UPDATE_URL&&navigator.onLine){
